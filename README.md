@@ -7,3 +7,6 @@ Läuft in Chrome auf Android oder am Rechner. Die Voreinstellungen stehen oben i
 Skript in `index.html` (`PRESETS`).
 
 Idee und Bluetooth-Kennungen nach [joric/pinecil](https://github.com/joric/pinecil).
+
+Inoffizielles Hobbyprojekt, nicht von PINE64. Das Symbol ist dem PINE64-Zapfen
+nachempfunden; Name und Logo gehören PINE64.

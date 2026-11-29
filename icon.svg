@@ -1,18 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#55b4d8"/>
+      <stop offset=".45" stop-color="#2f74c0"/>
+      <stop offset="1" stop-color="#4a5580"/>
+    </linearGradient>
+  </defs>
   <rect width="512" height="512" fill="#14181c"/>
-  <g transform="rotate(-45 256 256)">
-    <!-- Kabel -->
-    <rect x="52" y="246" width="40" height="20" rx="10" fill="#3b4750"/>
-    <!-- gruener Griff -->
-    <rect x="84" y="222" width="130" height="68" rx="20" fill="#12b89f"/>
-    <!-- schwarzer Koerper mit Display -->
-    <rect x="200" y="226" width="130" height="60" rx="12" fill="#2b343b" stroke="#55626c" stroke-width="4"/>
-    <rect x="226" y="242" width="62" height="28" rx="8" fill="#0b0e10"/>
-    <rect x="238" y="251" width="38" height="10" rx="3" fill="#7fd6ff"/>
-    <circle cx="308" cy="256" r="7" fill="#55626c"/>
-    <!-- Huelse und Spitze -->
-    <rect x="330" y="240" width="50" height="32" rx="6" fill="#9aa7b0"/>
-    <rect x="378" y="248" width="52" height="16" fill="#c9d2d8"/>
-    <path d="M430 246 L472 256 L430 266 Z" fill="#ff7a45"/>
+  <g transform="translate(256 86) scale(.58)">
+    <!-- Zapfenform -->
+    <path fill="url(#g)" d="M0 0 L56 50 L103 67 L123 137 L183 172 L183 297 L215 317 L158 447 L103 460 L0 517
+      L-103 460 L-158 447 L-215 317 L-183 297 L-183 172 L-123 137 L-103 67 L-56 50 Z"/>
+    <!-- Kreuzlinien, die die Schuppen trennen -->
+    <g stroke="#14181c" stroke-width="22">
+      <path d="M-260 -24.6 L260 214.6 M-260 214.6 L260 -24.6"/>
+      <path d="M-260 117.4 L260 356.6 M-260 356.6 L260 117.4"/>
+      <path d="M-260 272.4 L260 511.6 M-260 511.6 L260 272.4"/>
+    </g>
+    <!-- Stiel -->
+    <rect x="-15" y="495" width="30" height="92" fill="#4a5580"/>
   </g>
 </svg>
