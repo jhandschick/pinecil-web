@@ -101,7 +101,7 @@ const PRESETS = [
   { temp: 220, name: 'PLA-Einschmelzmuttern' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '7';
+const VERSION = '8';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
 const MAX_RETRIES = 8;
 
@@ -222,13 +222,23 @@ async function session(onData) {
   log('Rechte Live-Daten: ' + pr(chrLive) + ' | Solltemperatur: ' + pr(chrSet));
   // Am Handy bleibt das erste Lesen manchmal ohne Antwort; dann hilft trennen und neu verbinden (macht run()).
   say('Verbunden, warte auf erste Daten …');
-  let first = true, count = 0;
+  let first = true, count = 0, misses = 0;
   while (want) {
     if (!device.gatt.connected) throw new Error('Verbindung abgebrochen');
     count++;
-    const v = (first || count % 20 === 0)
-      ? await step('Lesen Live-Daten Nr. ' + count, chrLive.readValue(), first ? 10000 : 8000)
-      : await limit(chrLive.readValue(), 8000, 'Lesen Live-Daten');
+    let v;
+    try {
+      v = (first || count % 20 === 0)
+        ? await step('Lesen Live-Daten Nr. ' + count, chrLive.readValue(), first ? 10000 : 8000)
+        : await limit(chrLive.readValue(), 8000, 'Lesen Live-Daten');
+      misses = 0;
+    } catch (e) {
+      // Einzelne Aussetzer (z. B. beim Aufheizen) ueberbruecken statt gleich neu zu verbinden.
+      if (first || ++misses >= 6) throw e;
+      log('Aussetzer ' + misses + ' beim Lesen: ' + e.message);
+      await sleep(700);
+      continue;
+    }
     if (first) log('Live-Daten: ' + v.byteLength + ' Byte, Temperatur ' + v.getUint32(0, true));
     if (v.byteLength < 56) throw new Error('unerwartete Datenlänge ' + v.byteLength);
     if (first) { first = false; live = true; peak = 0; history.length = 0; setUi(); say(''); }
