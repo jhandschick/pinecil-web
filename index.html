@@ -43,6 +43,7 @@
   dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   #msg { color: var(--dim); font-size: .85rem; min-height: 1.3em; margin: 0 .25rem .75rem; }
   #msg.err { color: #ff8f8f; }
+  #hint { margin: .9rem 0 0; padding: .7rem .85rem; border-radius: .7rem; background: #3a2a1c; border: 1px solid #7a4a25; color: #ffd2b3; font-size: .95rem; }
   #log { font: .72rem/1.35 ui-monospace, Menlo, monospace; color: var(--dim); white-space: pre-wrap; word-break: break-word;
     max-height: 16rem; overflow-y: auto; margin: 0 0 .75rem; }
   #copylog { width: 100%; }
@@ -61,6 +62,7 @@
       <div id="temp">–<small> °C</small></div>
       <div id="watt">– W</div>
     </div>
+    <p id="hint" hidden></p>
     <canvas id="chart"></canvas>
   </section>
 
@@ -101,7 +103,7 @@ const PRESETS = [
   { temp: 220, name: 'PLA-Einschmelzmuttern' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '8';
+const VERSION = '9';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
 const MAX_RETRIES = 8;
 
@@ -181,7 +183,7 @@ async function start() {
 
 function stop() {
   log('Trennen angetippt');
-  want = false; live = false; setUi();
+  want = false; live = false; setUi(); $('hint').hidden = true;
   if (device && device.gatt.connected) device.gatt.disconnect();
   say('Verbindung getrennt.');
 }
@@ -270,6 +272,13 @@ function show(v) {
   $('handle').textContent = (v.getUint32(12, true) / 10).toFixed(1) + ' °C';
   $('peak').textContent = Math.round(peak) + ' W';
   if (pending == null) { setpoint = spt; showSetpoint(spt); }
+  // Betriebsart des Pinecil: 1 = Löten, 6 = Lötprofil, 7 = Temperatur einstellen, 3/14 = Ruhe, 9 = Überhitzungsschutz
+  const mode = v.getUint32(48, true);
+  const hint = [1, 6, 7].includes(mode) ? ''
+    : (mode === 3 || mode === 14) ? 'Der Pinecil ruht. Bewegen oder eine Taste drücken, dann heizt er wieder.'
+    : mode === 9 ? 'Der Pinecil meldet eine Überhitzungswarnung. Bitte am Gerät nachsehen.'
+    : 'Der Pinecil heizt noch nicht. Zum Aufheizen die Plus-Taste am Pinecil drücken.';
+  $('hint').textContent = hint; $('hint').hidden = !hint;
   history.push([temp, spt]); if (history.length > 240) history.shift();
   draw();
 }
