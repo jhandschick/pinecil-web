@@ -108,7 +108,7 @@ const PRESETS = [
   { temp: 220, name: 'Muttern in PLA' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '16';
+const VERSION = '17';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
 const MAX_RETRIES = 8;
 
@@ -199,9 +199,9 @@ async function run() {
   let tries = 0;
   while (want) {
     try {
-      say(tries ? 'Pinecil antwortet nicht, verbinde neu (Versuch ' + (tries + 1) + ') …' : 'Verbinde …');
+      say(tries >= 2 ? 'Der Pinecil schickt keine Daten. Bluetooth am Handy kurz aus- und wieder einschalten, die App verbindet sich dann von selbst (Versuch ' + (tries + 1) + ').' : tries ? 'Pinecil antwortet nicht, verbinde neu (Versuch ' + (tries + 1) + ') …' : 'Verbinde …', tries >= 2);
       log('--- Verbindungsversuch ' + (tries + 1) + ' ---');
-      await session(() => { tries = 0; });
+      await session(() => { tries = 0; }, tries >= 2);
     } catch (e) {
       log('Sitzung beendet: ' + e.message);
       live = false; setUi();
@@ -209,7 +209,7 @@ async function run() {
       if (!want) break;
       if (++tries >= MAX_RETRIES) {
         want = false; setUi();
-        say('Der Pinecil ist verbunden, schickt aber keine Daten. Erst den Pinecil kurz ausstecken und neu verbinden. Hilft das nicht: Bluetooth am Handy aus- und wieder einschalten.', true);
+        say('Der Pinecil ist verbunden, schickt aber keine Daten. Bluetooth am Handy aus- und wieder einschalten, dann neu verbinden. Hilft das nicht: Pinecil kurz ausstecken.', true);
         break;
       }
       await sleep(1500);
@@ -218,7 +218,7 @@ async function run() {
   running = false;
 }
 
-async function session(onData) {
+async function session(onData, stuck) {
   const server = await step('Verbinden', device.gatt.connect(), 15000);
   const bulk = await step('Dienst Live-Daten', server.getPrimaryService(SVC_BULK), 10000);
   const chrLive = await step('Merkmal Live-Daten', bulk.getCharacteristic(CHR_LIVE), 10000);
@@ -228,7 +228,7 @@ async function session(onData) {
   const pr = c => Object.keys(Object.getPrototypeOf(c.properties)).filter(k => c.properties[k] === true).join(',');
   log('Rechte Live-Daten: ' + pr(chrLive) + ' | Solltemperatur: ' + pr(chrSet));
   // Am Handy bleibt das erste Lesen manchmal ohne Antwort; dann hilft trennen und neu verbinden (macht run()).
-  say('Verbunden, warte auf erste Daten …');
+  if (!stuck) say('Verbunden, warte auf erste Daten …');
   let first = true, count = 0, misses = 0;
   while (want) {
     if (!device.gatt.connected) throw new Error('Verbindung abgebrochen');
