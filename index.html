@@ -101,7 +101,7 @@ const PRESETS = [
   { temp: 220, name: 'PLA-Einschmelzmuttern' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '5';
+const VERSION = '6';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
 const MAX_RETRIES = 6;
 
@@ -220,17 +220,16 @@ async function session(onData) {
   const chrSave = await step('Merkmal Speichern', settings.getCharacteristic(CHR_SAVE), 10000);
   const pr = c => Object.keys(Object.getPrototypeOf(c.properties)).filter(k => c.properties[k] === true).join(',');
   log('Rechte Live-Daten: ' + pr(chrLive) + ' | Solltemperatur: ' + pr(chrSet));
-  await sleep(1500);   // dem Pinecil Zeit lassen, bevor das erste Mal gelesen wird
-  // Probe: erst den kurzen Wert (2 Byte) lesen, dann die langen Live-Daten (56 Byte).
-  const sv = await step('Lesen Solltemperatur (kurz)', chrSet.readValue(), 8000);
-  log('Solltemperatur laut Pinecil: ' + sv.getUint16(0, true) + ' (' + sv.byteLength + ' Byte)');
+  // Das erste Lesen kann am Handy lange haengen (Android wartet intern bis zu 30 s auf den Pinecil).
+  // Deshalb geduldig bleiben und nicht vorzeitig trennen.
+  say('Verbunden, warte auf erste Daten (kann bis zu 40 Sekunden dauern) …');
   let first = true, count = 0;
   while (want) {
     if (!device.gatt.connected) throw new Error('Verbindung abgebrochen');
     count++;
     const v = (first || count % 20 === 0)
-      ? await step('Lesen Live-Daten Nr. ' + count, chrLive.readValue(), first ? 8000 : 5000)
-      : await limit(chrLive.readValue(), 5000, 'Lesen Live-Daten');
+      ? await step('Lesen Live-Daten Nr. ' + count, chrLive.readValue(), first ? 45000 : 8000)
+      : await limit(chrLive.readValue(), 8000, 'Lesen Live-Daten');
     if (first) log('Live-Daten: ' + v.byteLength + ' Byte, Temperatur ' + v.getUint32(0, true));
     if (v.byteLength < 56) throw new Error('unerwartete Datenlänge ' + v.byteLength);
     if (first) { first = false; live = true; peak = 0; history.length = 0; setUi(); say(''); }
