@@ -111,7 +111,7 @@ const enqueue = fn => (queue = queue.then(fn, fn));
 
 const limit = (promise, what) => Promise.race([promise, new Promise((_, no) =>
   setTimeout(() => no(new Error(what + ': keine Antwort vom Pinecil')), 4000))]);
-let fails = 0, reads = 0;
+let fails = 0, reads = 0, retried = false, reconnecting = false;
 
 function say(text, err = false) { $('msg').textContent = text; $('msg').className = err ? 'err' : ''; }
 
@@ -141,6 +141,15 @@ async function connect() {
       optionalServices: [SVC_BULK, SVC_SETTINGS],
     });
     device.addEventListener('gattserverdisconnected', onDisconnect);
+    retried = false;
+    await open();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') say('Verbindung fehlgeschlagen: ' + e.message, true); else say('');
+    if (device && device.gatt.connected) device.gatt.disconnect();
+  }
+}
+
+async function open() {
     say('Verbinde …');
     const server = await device.gatt.connect();
     const bulk = await server.getPrimaryService(SVC_BULK);
@@ -152,15 +161,25 @@ async function connect() {
     setUi(true); say('');
     queue = Promise.resolve();
     timer = setInterval(() => enqueue(poll), 500);
+}
+
+// Antwortet der Pinecil nach dem Verbinden nicht, einmal selbst neu verbinden.
+async function reopen() {
+  retried = true; reconnecting = true;
+  say('Pinecil antwortet nicht, verbinde neu …');
+  try {
+    device.gatt.disconnect();
+    await new Promise(r => setTimeout(r, 1500));
+    await open();
   } catch (e) {
-    if (e.name !== 'NotFoundError') say('Verbindung fehlgeschlagen: ' + e.message, true); else say('');
-    if (device && device.gatt.connected) device.gatt.disconnect();
-  }
+    say('Neu verbinden fehlgeschlagen: ' + e.message, true);
+  } finally { reconnecting = false; }
 }
 
 function onDisconnect() {
   clearInterval(timer); timer = null;
   chrLive = chrSet = chrSave = null; pending = null;
+  if (reconnecting) return;
   setUi(false);
   say('Verbindung getrennt.');
 }
@@ -185,6 +204,7 @@ async function poll() {
     draw();
   } catch (e) {
     if (++fails >= 3) say('Keine Live-Daten (' + fails + ' Versuche): ' + e.message, true);
+    if (fails === 6 && reads === 0 && !retried) reopen();
   }
 }
 
