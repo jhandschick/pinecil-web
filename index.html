@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181c">
 <title>Pinecil</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
   :root {
     --bg: #14181c; --card: #1e252b; --line: #2f3941; --text: #eef2f4; --dim: #94a3ad;
@@ -105,7 +108,7 @@ const PRESETS = [
   { temp: 220, name: 'Muttern in PLA' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '11';
+const VERSION = '12';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
 const MAX_RETRIES = 8;
 
@@ -324,6 +327,7 @@ $('minus').onclick = () => setpoint != null && setTemp(setpoint - STEP);
 $('plus').onclick = () => setpoint != null && setTemp(setpoint + STEP);
 $('save').onclick = () => { if (live) saveWanted = true; };
 $('ver').textContent = 'Version ' + VERSION;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => log('Service Worker: ' + e.message));
 $('copylog').onclick = async () => {
   try { await navigator.clipboard.writeText(logLines.join('\n')); say('Protokoll kopiert.'); }
   catch (e) { say('Kopieren ging nicht, bitte Screenshot machen.', true); }
