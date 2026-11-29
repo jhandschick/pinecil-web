@@ -43,6 +43,9 @@
   dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   #msg { color: var(--dim); font-size: .85rem; min-height: 1.3em; margin: 0 .25rem .75rem; }
   #msg.err { color: #ff8f8f; }
+  #log { font: .72rem/1.35 ui-monospace, Menlo, monospace; color: var(--dim); white-space: pre-wrap; word-break: break-word;
+    max-height: 16rem; overflow-y: auto; margin: 0 0 .75rem; }
+  #copylog { width: 100%; }
 </style>
 </head>
 <body>
@@ -84,6 +87,11 @@
     </dl>
   </section>
 
+  <section class="card">
+    <div class="label">Protokoll</div>
+    <pre id="log"></pre>
+    <button id="copylog">Protokoll kopieren</button>
+  </section>
   <p id="ver" style="color:var(--dim);font-size:.75rem;text-align:center;margin:0"></p>
 </main>
 
@@ -93,7 +101,7 @@ const PRESETS = [
   { temp: 220, name: 'PLA-Einschmelzmuttern' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '4';
+const VERSION = '5';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
 const MAX_RETRIES = 6;
 
@@ -112,6 +120,25 @@ const limit = (promise, ms, what) => Promise.race([promise, new Promise((_, no) 
 let device = null, want = false, running = false, live = false;
 let setpoint = null, pending = null, saveWanted = false, peak = 0;
 const history = [];
+
+const t0 = performance.now(), logLines = [];
+function log(text) {
+  const line = ((performance.now() - t0) / 1000).toFixed(1).padStart(6) + ' ' + text;
+  logLines.push(line); if (logLines.length > 400) logLines.shift();
+  const el = $('log'); el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight;
+}
+// Einen Bluetooth-Schritt ausfuehren und mit Dauer und Ergebnis protokollieren.
+async function step(name, promise, ms) {
+  const t = performance.now();
+  try {
+    const r = await limit(promise, ms, name);
+    log(name + ' ok (' + Math.round(performance.now() - t) + ' ms)');
+    return r;
+  } catch (e) {
+    log(name + ' FEHLER nach ' + Math.round(performance.now() - t) + ' ms: ' + e.name + ': ' + e.message);
+    throw e;
+  }
+}
 
 function say(text, err = false) { $('msg').textContent = text; $('msg').className = err ? 'err' : ''; }
 
@@ -140,7 +167,11 @@ async function start() {
       filters: [{ namePrefix: 'Pinecil' }],
       optionalServices: [SVC_BULK, SVC_SETTINGS],
     });
+    log('Gerät gewählt: ' + device.name);
+    if (!device.hooked) { device.hooked = true;
+      device.addEventListener('gattserverdisconnected', () => log('EREIGNIS: Verbindung getrennt')); }
   } catch (e) {
+    log('Suche: ' + e.name + ': ' + e.message);
     say(e.name === 'NotFoundError' ? '' : 'Suche fehlgeschlagen: ' + e.message, e.name !== 'NotFoundError');
     return;
   }
@@ -149,6 +180,7 @@ async function start() {
 }
 
 function stop() {
+  log('Trennen angetippt');
   want = false; live = false; setUi();
   if (device && device.gatt.connected) device.gatt.disconnect();
   say('Verbindung getrennt.');
@@ -161,8 +193,10 @@ async function run() {
   while (want) {
     try {
       say(tries ? 'Pinecil antwortet nicht, verbinde neu (Versuch ' + (tries + 1) + ') …' : 'Verbinde …');
+      log('--- Verbindungsversuch ' + (tries + 1) + ' ---');
       await session(() => { tries = 0; });
     } catch (e) {
+      log('Sitzung beendet: ' + e.message);
       live = false; setUi();
       if (device.gatt.connected) device.gatt.disconnect();
       if (!want) break;
@@ -178,30 +212,39 @@ async function run() {
 }
 
 async function session(onData) {
-  const server = await limit(device.gatt.connect(), 15000, 'Verbinden');
-  const bulk = await limit(server.getPrimaryService(SVC_BULK), 10000, 'Dienste');
-  const chrLive = await limit(bulk.getCharacteristic(CHR_LIVE), 10000, 'Dienste');
-  const settings = await limit(server.getPrimaryService(SVC_SETTINGS), 10000, 'Dienste');
-  const chrSet = await limit(settings.getCharacteristic(CHR_SETPOINT), 10000, 'Dienste');
-  const chrSave = await limit(settings.getCharacteristic(CHR_SAVE), 10000, 'Dienste');
+  const server = await step('Verbinden', device.gatt.connect(), 15000);
+  const bulk = await step('Dienst Live-Daten', server.getPrimaryService(SVC_BULK), 10000);
+  const chrLive = await step('Merkmal Live-Daten', bulk.getCharacteristic(CHR_LIVE), 10000);
+  const settings = await step('Dienst Einstellungen', server.getPrimaryService(SVC_SETTINGS), 10000);
+  const chrSet = await step('Merkmal Solltemperatur', settings.getCharacteristic(CHR_SETPOINT), 10000);
+  const chrSave = await step('Merkmal Speichern', settings.getCharacteristic(CHR_SAVE), 10000);
+  const pr = c => Object.keys(Object.getPrototypeOf(c.properties)).filter(k => c.properties[k] === true).join(',');
+  log('Rechte Live-Daten: ' + pr(chrLive) + ' | Solltemperatur: ' + pr(chrSet));
   await sleep(1500);   // dem Pinecil Zeit lassen, bevor das erste Mal gelesen wird
-  let first = true;
+  // Probe: erst den kurzen Wert (2 Byte) lesen, dann die langen Live-Daten (56 Byte).
+  const sv = await step('Lesen Solltemperatur (kurz)', chrSet.readValue(), 8000);
+  log('Solltemperatur laut Pinecil: ' + sv.getUint16(0, true) + ' (' + sv.byteLength + ' Byte)');
+  let first = true, count = 0;
   while (want) {
     if (!device.gatt.connected) throw new Error('Verbindung abgebrochen');
-    const v = await limit(chrLive.readValue(), first ? 8000 : 5000, 'Lesen');
+    count++;
+    const v = (first || count % 20 === 0)
+      ? await step('Lesen Live-Daten Nr. ' + count, chrLive.readValue(), first ? 8000 : 5000)
+      : await limit(chrLive.readValue(), 5000, 'Lesen Live-Daten');
+    if (first) log('Live-Daten: ' + v.byteLength + ' Byte, Temperatur ' + v.getUint32(0, true));
     if (v.byteLength < 56) throw new Error('unerwartete Datenlänge ' + v.byteLength);
     if (first) { first = false; live = true; peak = 0; history.length = 0; setUi(); say(''); }
     onData();
     show(v);
     if (pending != null) {
       const t = pending;
-      await limit(chrSet.writeValue(u16(t)), 5000, 'Setzen');
+      await step('Setzen ' + t, chrSet.writeValue(u16(t)), 5000);
       if (pending === t) pending = null;
       say('Solltemperatur ' + t + ' °C gesetzt.');
     }
     if (saveWanted) {
       saveWanted = false;
-      await limit(chrSave.writeValue(u16(1)), 5000, 'Speichern');
+      await step('Speichern', chrSave.writeValue(u16(1)), 5000);
       say('Im Pinecil gespeichert: startet künftig mit ' + setpoint + ' °C.');
     }
     await sleep(pending != null ? 50 : 700);
@@ -257,6 +300,13 @@ $('minus').onclick = () => setpoint != null && setTemp(setpoint - STEP);
 $('plus').onclick = () => setpoint != null && setTemp(setpoint + STEP);
 $('save').onclick = () => { if (live) saveWanted = true; };
 $('ver').textContent = 'Version ' + VERSION;
+$('copylog').onclick = async () => {
+  try { await navigator.clipboard.writeText(logLines.join('\n')); say('Protokoll kopiert.'); }
+  catch (e) { say('Kopieren ging nicht, bitte Screenshot machen.', true); }
+};
+document.addEventListener('visibilitychange', () => log('Seite ' + (document.hidden ? 'im Hintergrund' : 'sichtbar')));
+log('Version ' + VERSION + ' | ' + navigator.userAgent.replace(/^.*?\((.*?)\).*?(Chrome\/[\d.]+).*$/, '$1 $2'));
+log('Web-Bluetooth: ' + (navigator.bluetooth ? 'vorhanden' : 'FEHLT'));
 </script>
 </body>
 </html>
