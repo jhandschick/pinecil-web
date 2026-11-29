@@ -43,6 +43,8 @@
   dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   #msg { color: var(--dim); font-size: .85rem; min-height: 1.3em; margin: 0 .25rem .75rem; }
   #msg.err { color: #ff8f8f; }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.04); background: #6b3d1a; } }
+  #hint.pulse { animation: pulse .6s ease 2; }
   #hint { margin: .9rem 0 0; padding: .7rem .85rem; border-radius: .7rem; background: #3a2a1c; border: 1px solid #7a4a25; color: #ffd2b3; font-size: .95rem; }
   #log { font: .72rem/1.35 ui-monospace, Menlo, monospace; color: var(--dim); white-space: pre-wrap; word-break: break-word;
     max-height: 16rem; overflow-y: auto; margin: 0 0 .75rem; }
@@ -103,7 +105,7 @@ const PRESETS = [
   { temp: 220, name: 'PLA-Einschmelzmuttern' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '9';
+const VERSION = '10';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
 const MAX_RETRIES = 8;
 
@@ -120,7 +122,7 @@ const limit = (promise, ms, what) => Promise.race([promise, new Promise((_, no) 
   setTimeout(() => no(new Error(what + ': keine Antwort')), ms))]);
 
 let device = null, want = false, running = false, live = false;
-let setpoint = null, pending = null, saveWanted = false, peak = 0;
+let setpoint = null, pending = null, saveWanted = false, peak = 0, heating = false;
 const history = [];
 
 const t0 = performance.now(), logLines = [];
@@ -250,7 +252,11 @@ async function session(onData) {
       const t = pending;
       await step('Setzen ' + t, chrSet.writeValue(u16(t)), 5000);
       if (pending === t) pending = null;
-      say('Solltemperatur ' + t + ' °C gesetzt.');
+      if (heating) say('Solltemperatur ' + t + ' °C gesetzt.');
+      else {
+        say(t + ' °C eingestellt, aber der Pinecil heizt nicht: Plus-Taste am Pinecil drücken.', true);
+        const h = $('hint'); h.classList.remove('pulse'); void h.offsetWidth; h.classList.add('pulse');
+      }
     }
     if (saveWanted) {
       saveWanted = false;
@@ -274,6 +280,7 @@ function show(v) {
   if (pending == null) { setpoint = spt; showSetpoint(spt); }
   // Betriebsart des Pinecil: 1 = Löten, 6 = Lötprofil, 7 = Temperatur einstellen, 3/14 = Ruhe, 9 = Überhitzungsschutz
   const mode = v.getUint32(48, true);
+  heating = [1, 6].includes(mode);
   const hint = [1, 6, 7].includes(mode) ? ''
     : (mode === 3 || mode === 14) ? 'Der Pinecil ruht. Bewegen oder eine Taste drücken, dann heizt er wieder.'
     : mode === 9 ? 'Der Pinecil meldet eine Überhitzungswarnung. Bitte am Gerät nachsehen.'
