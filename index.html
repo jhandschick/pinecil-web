@@ -108,9 +108,9 @@ const PRESETS = [
   { temp: 220, name: 'Muttern in PLA' },
   { temp: 320, name: 'Löten' },
 ];
-const VERSION = '14';
+const VERSION = '15';
 const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
-const MAX_RETRIES = 8;
+const MAX_RETRIES = 3;
 
 const SVC_BULK = '9eae1000-9d0d-48c5-aa55-33e27f9bc533';
 const CHR_LIVE = '9eae1001-9d0d-48c5-aa55-33e27f9bc533';
@@ -209,7 +209,7 @@ async function run() {
       if (!want) break;
       if (++tries >= MAX_RETRIES) {
         want = false; setUi();
-        say('Keine Daten vom Pinecil (' + e.message + '). Pinecil kurz ausstecken, dann neu verbinden.', true);
+        say('Der Pinecil ist verbunden, schickt aber keine Daten. Erst den Pinecil kurz ausstecken und neu verbinden. Hilft das nicht: Bluetooth am Handy aus- und wieder einschalten.', true);
         break;
       }
       await sleep(1500);
