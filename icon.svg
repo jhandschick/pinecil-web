@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#55b4d8"/>
-      <stop offset=".45" stop-color="#2f74c0"/>
-      <stop offset="1" stop-color="#4a5580"/>
+      <stop offset="0" stop-color="#3fe0c2"/>
+      <stop offset=".45" stop-color="#12b89f"/>
+      <stop offset="1" stop-color="#0c7f70"/>
     </linearGradient>
   </defs>
   <rect width="512" height="512" fill="#14181c"/>
@@ -18,6 +18,6 @@
       <path d="M-260 272.4 L260 511.6 M-260 511.6 L260 272.4"/>
     </g>
     <!-- Stiel -->
-    <rect x="-15" y="495" width="30" height="92" fill="#4a5580"/>
+    <rect x="-15" y="495" width="30" height="92" fill="#0c7f70"/>
   </g>
 </svg>
