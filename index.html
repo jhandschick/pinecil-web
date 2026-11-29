@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14181c">
+<title>Pinecil</title>
+<style>
+  :root {
+    --bg: #14181c; --card: #1e252b; --line: #2f3941; --text: #eef2f4; --dim: #94a3ad;
+    --heat: #ff7a45; --ok: #2fc9a6; --btn: #2a343c;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 30rem; margin: 0 auto; padding: 1rem 1rem calc(1.5rem + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.15rem; margin: 0; font-weight: 600; }
+  #status { color: var(--dim); font-size: .85rem; }
+  button { font: inherit; color: var(--text); background: var(--btn); border: 1px solid var(--line);
+    border-radius: .8rem; padding: .8rem 1rem; cursor: pointer; touch-action: manipulation; }
+  button:active:not(:disabled) { transform: scale(.98); }
+  button:disabled { opacity: .4; cursor: default; }
+  #connect { background: var(--ok); border-color: var(--ok); color: #06231c; font-weight: 600; }
+  #connect.on { background: var(--btn); border-color: var(--line); color: var(--text); font-weight: 400; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: 1rem; margin-bottom: 1rem; }
+  .live { display: flex; align-items: baseline; justify-content: space-between; }
+  #temp { font-size: 4rem; font-weight: 700; color: var(--heat); line-height: 1; font-variant-numeric: tabular-nums; }
+  #temp small { font-size: 1.5rem; font-weight: 500; }
+  #watt { font-size: 1.6rem; color: var(--ok); font-variant-numeric: tabular-nums; }
+  canvas { width: 100%; height: 7rem; display: block; margin-top: .75rem; }
+  .label { color: var(--dim); font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; margin-bottom: .6rem; }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .preset { padding: 1rem .75rem; text-align: left; }
+  .preset b { display: block; font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+  .preset span { color: var(--dim); font-size: .9rem; }
+  .preset.active { border-color: var(--heat); box-shadow: inset 0 0 0 1px var(--heat); }
+  .setrow { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+  .setrow button { width: 4rem; font-size: 1.5rem; padding: .5rem; }
+  #set { font-size: 2.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #save { width: 100%; margin-top: .9rem; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; margin: 0; font-variant-numeric: tabular-nums; }
+  dt { color: var(--dim); } dd { margin: 0; text-align: right; }
+  #msg { color: var(--dim); font-size: .85rem; min-height: 1.3em; margin: 0 .25rem; }
+  #msg.err { color: #ff8f8f; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Pinecil</h1><div id="status">nicht verbunden</div></div>
+    <button id="connect">Verbinden</button>
+  </header>
+
+  <section class="card">
+    <div class="live">
+      <div id="temp">–<small> °C</small></div>
+      <div id="watt">– W</div>
+    </div>
+    <canvas id="chart"></canvas>
+  </section>
+
+  <section class="card">
+    <div class="label">Voreinstellungen</div>
+    <div class="presets" id="presets"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">Solltemperatur</div>
+    <div class="setrow">
+      <button id="minus" disabled aria-label="5 Grad weniger">−</button>
+      <div id="set">– °C</div>
+      <button id="plus" disabled aria-label="5 Grad mehr">+</button>
+    </div>
+    <button id="save" disabled>Als Startwert im Pinecil speichern</button>
+  </section>
+
+  <section class="card">
+    <dl>
+      <dt>Eingangsspannung</dt><dd id="volt">–</dd>
+      <dt>Griff</dt><dd id="handle">–</dd>
+      <dt>Spitzenleistung</dt><dd id="peak">–</dd>
+    </dl>
+  </section>
+
+  <p id="msg"></p>
+</main>
+
+<script>
+// Voreinstellungen: hier anpassen oder ergaenzen.
+const PRESETS = [
+  { temp: 220, name: 'PLA-Einschmelzmuttern' },
+  { temp: 320, name: 'Löten' },
+];
+const STEP = 5, MIN_TEMP = 10, MAX_TEMP = 450;
+
+const SVC_BULK = '9eae1000-9d0d-48c5-aa55-33e27f9bc533';
+const CHR_LIVE = '9eae1001-9d0d-48c5-aa55-33e27f9bc533';
+const SVC_SETTINGS = 'f6d80000-5a10-4eba-aa55-33e27f9bc533';
+const CHR_SETPOINT = 'f6d70000-5a10-4eba-aa55-33e27f9bc533';
+const CHR_SAVE = 'f6d7ffff-5a10-4eba-aa55-33e27f9bc533';
+
+const $ = id => document.getElementById(id);
+let device = null, chrLive = null, chrSet = null, chrSave = null;
+let timer = null, setpoint = null, pending = null, peak = 0;
+const history = [];
+
+// Bluetooth vertraegt nur einen Vorgang gleichzeitig: alles nacheinander abarbeiten.
+let queue = Promise.resolve();
+const enqueue = fn => (queue = queue.then(fn, fn));
+
+function say(text, err = false) { $('msg').textContent = text; $('msg').className = err ? 'err' : ''; }
+
+function setUi(on) {
+  $('connect').textContent = on ? 'Trennen' : 'Verbinden';
+  $('connect').classList.toggle('on', on);
+  $('status').textContent = on ? (device.name || 'verbunden') : 'nicht verbunden';
+  for (const b of document.querySelectorAll('#presets button, #minus, #plus, #save')) b.disabled = !on;
+}
+
+function showSetpoint(v) {
+  $('set').textContent = v == null ? '– °C' : v + ' °C';
+  for (const b of document.querySelectorAll('.preset')) b.classList.toggle('active', +b.dataset.temp === v);
+}
+
+function u16(v) { const d = new DataView(new ArrayBuffer(2)); d.setUint16(0, v, true); return d; }
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    say('Dieser Browser kann kein Web-Bluetooth. Bitte Chrome auf Android oder am Rechner nehmen.', true);
+    return;
+  }
+  try {
+    say('Suche …');
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'Pinecil' }],
+      optionalServices: [SVC_BULK, SVC_SETTINGS],
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnect);
+    say('Verbinde …');
+    const server = await device.gatt.connect();
+    const bulk = await server.getPrimaryService(SVC_BULK);
+    chrLive = await bulk.getCharacteristic(CHR_LIVE);
+    const settings = await server.getPrimaryService(SVC_SETTINGS);
+    chrSet = await settings.getCharacteristic(CHR_SETPOINT);
+    chrSave = await settings.getCharacteristic(CHR_SAVE);
+    peak = 0; history.length = 0;
+    setUi(true); say('');
+    timer = setInterval(() => enqueue(poll), 500);
+  } catch (e) {
+    if (e.name !== 'NotFoundError') say('Verbindung fehlgeschlagen: ' + e.message, true); else say('');
+    if (device && device.gatt.connected) device.gatt.disconnect();
+  }
+}
+
+function onDisconnect() {
+  clearInterval(timer); timer = null;
+  chrLive = chrSet = chrSave = null; pending = null;
+  setUi(false);
+  say('Verbindung getrennt.');
+}
+
+async function poll() {
+  if (!chrLive) return;
+  try {
+    const v = await chrLive.readValue();
+    const temp = v.getUint32(0, true);
+    const spt = v.getUint32(4, true);
+    const watt = v.getUint32(52, true) / 10;
+    peak = Math.max(peak, watt);
+    $('temp').innerHTML = temp + '<small> °C</small>';
+    $('watt').textContent = Math.round(watt) + ' W';
+    $('volt').textContent = (v.getUint32(8, true) / 10).toFixed(1) + ' V';
+    $('handle').textContent = (v.getUint32(12, true) / 10).toFixed(1) + ' °C';
+    $('peak').textContent = Math.round(peak) + ' W';
+    if (pending == null) { setpoint = spt; showSetpoint(spt); }
+    history.push([temp, spt]); if (history.length > 240) history.shift();
+    draw();
+  } catch (e) { /* einzelner Lesefehler: naechster Versuch folgt */ }
+}
+
+function setTemp(v) {
+  if (!chrSet) return;
+  v = Math.max(MIN_TEMP, Math.min(MAX_TEMP, Math.round(v)));
+  pending = v; setpoint = v; showSetpoint(v);
+  enqueue(async () => {
+    if (pending !== v || !chrSet) return;   // inzwischen neuer Wert gewaehlt
+    try { await chrSet.writeValue(u16(v)); say('Solltemperatur ' + v + ' °C gesetzt.'); }
+    catch (e) { say('Setzen fehlgeschlagen: ' + e.message, true); }
+    finally { if (pending === v) pending = null; }
+  });
+}
+
+function save() {
+  enqueue(async () => {
+    if (!chrSave) return;
+    try { await chrSave.writeValue(u16(1)); say('Im Pinecil gespeichert: startet künftig mit ' + setpoint + ' °C.'); }
+    catch (e) { say('Speichern fehlgeschlagen: ' + e.message, true); }
+  });
+}
+
+function draw() {
+  const c = $('chart'), r = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * r) { c.width = w * r; c.height = h * r; }
+  const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  if (history.length < 2) return;
+  const top = Math.max(100, ...history.map(p => Math.max(p[0], p[1]))) * 1.1;
+  const x = i => i / 239 * w, y = t => h - 2 - t / top * (h - 4);
+  const line = (k, color, dash) => {
+    g.beginPath(); g.setLineDash(dash); g.strokeStyle = color; g.lineWidth = 2;
+    history.forEach((p, i) => i ? g.lineTo(x(i), y(p[k])) : g.moveTo(x(i), y(p[k]))); g.stroke();
+  };
+  line(1, '#5b6770', [4, 4]);
+  line(0, '#ff7a45', []);
+}
+
+for (const p of PRESETS) {
+  const b = document.createElement('button');
+  b.className = 'preset'; b.disabled = true; b.dataset.temp = p.temp;
+  const t = document.createElement('b'); t.textContent = p.temp + ' °C';
+  const n = document.createElement('span'); n.textContent = p.name;
+  b.append(t, n); b.onclick = () => setTemp(p.temp);
+  $('presets').append(b);
+}
+$('connect').onclick = () => (device && device.gatt.connected) ? device.gatt.disconnect() : connect();
+$('minus').onclick = () => setpoint != null && setTemp(setpoint - STEP);
+$('plus').onclick = () => setpoint != null && setTemp(setpoint + STEP);
+$('save').onclick = save;
+</script>
+</body>
+</html>
